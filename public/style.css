@@ -81,6 +81,11 @@ textarea { display: block; min-height: 215px; resize: vertical; }
 .privacy, .status, .review-note { padding: 10px 12px; border-radius: 8px; background: #f0eef7; color: #514673; font-size: .82rem; }
 .privacy { margin: 15px 0 0; }
 .status { margin-bottom: 0; }
+.file-encoding { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: .76rem; color: var(--muted); }
+.file-encoding select { border: 1px solid var(--line); border-radius: 5px; background: white; color: inherit; font: inherit; }
+.note-copy { margin-top: 10px; }
+.note-copy summary { cursor: pointer; }
+.note-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 .view-header { margin-bottom: 22px; padding: 30px 35px; background: #eae4fc; border-radius: 18px; }
 .view-header h1 { font-size: clamp(2.2rem, 6vw, 3.35rem); }
 .content-panel { padding: clamp(16px, 4vw, 32px); }
