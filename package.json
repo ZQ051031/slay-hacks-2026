@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "build": "node --check server.js && node --check public/app.js && node --check lib/quiz.js && node --check lib/scheduler.js && node --check lib/storage.js"
+    "build": "node --check server.js && node --check public/app.js && node --check lib/quiz.js && node --check lib/scheduler.js && node --check lib/storage.js && node --check lib/decode-notes.js",
+    "screenshots": "node --input-type=module -e \"process.env.QUIZFORGE_SCREENSHOTS='1'; await import('./test/smoke.test.js')\" --"
   },
   "engines": { "node": ">=22" }
 }

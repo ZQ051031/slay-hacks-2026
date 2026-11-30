@@ -6,6 +6,7 @@ const routes = new Map([
   ['/', ['public/index.html', 'text/html']],
   ['/style.css', ['public/style.css', 'text/css']],
   ['/app.js', ['public/app.js', 'text/javascript']],
+  ['/lib/decode-notes.js', ['lib/decode-notes.js', 'text/javascript']],
   ['/lib/quiz.js', ['lib/quiz.js', 'text/javascript']],
   ['/lib/scheduler.js', ['lib/scheduler.js', 'text/javascript']],
   ['/lib/storage.js', ['lib/storage.js', 'text/javascript']],

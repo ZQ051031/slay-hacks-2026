@@ -1,6 +1,7 @@
+import { decodeNotes } from '/lib/decode-notes.js';
 import { generateQuiz, isCorrect } from '/lib/quiz.js';
 import { dayKey, dueCards, newCard, progress, RATINGS, schedule } from '/lib/scheduler.js';
-import { loadState, saveState } from '/lib/storage.js';
+import { mergeNoteEdit, openWorkspace, readLegacyState, readWorkspace, SYNC_CHANNEL, updateWorkspace } from '/lib/storage.js';
 
 const byId = id => document.getElementById(id);
 const textarea = byId('note-text');
@@ -11,9 +12,16 @@ const QUIZ_TYPES = {
   'short-answer': 'Short answer',
 };
 const RATING_HELP = ['Didn’t recall it', 'Needed effort', 'Recalled it', 'Recalled it quickly'];
-let storage;
-try { storage = window.localStorage; } catch { /* The workspace can still run in memory. */ }
-const state = loadState(storage);
+let legacyStorage;
+try { legacyStorage = window.localStorage; } catch { /* The workspace can still run in memory. */ }
+const database = await openWorkspace(window.indexedDB);
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SYNC_CHANNEL) : null;
+let state = await readWorkspace(database, readLegacyState(legacyStorage));
+let writes = Promise.resolve();
+let memoryOnly = !database;
+let editorBase = state.notes;
+let draft = null;
+let savingNotes = false;
 let session = null;
 let loadVersion = 0;
 
@@ -50,17 +58,61 @@ function renderDueBadge() {
   badge.hidden = !count;
 }
 
-function persist() {
-  byId('storage-warning').hidden = saveState(storage, state);
+function persist(change) {
+  const write = writes.then(async () => {
+    const result = await updateWorkspace(memoryOnly ? null : database, state, change);
+    memoryOnly = !result.saved;
+    byId('storage-warning').hidden = result.saved;
+    if (!result.saved || result.state.revision >= state.revision) state = result.state;
+    if (result.saved) channel?.postMessage('updated');
+  });
+  writes = write;
+  return write;
 }
 
-function updateNotes(notes) {
-  textarea.value = notes.slice(0, textarea.maxLength);
+function showNotes(notes) {
+  if (textarea.value !== notes) textarea.value = notes;
   byId('char-count').textContent = `${textarea.value.length.toLocaleString()} characters`;
-  if (state.notes !== textarea.value) {
-    state.notes = textarea.value;
-    persist();
+}
+
+function syncNotes() {
+  if (!savingNotes) {
+    editorBase = state.notes;
+    showNotes(editorBase);
   }
+  const copies = byId('note-copies');
+  byId('note-conflicts').hidden = state.noteCopies.length === 0;
+  if (copies.children.length === state.noteCopies.length) return;
+  copies.replaceChildren(...state.noteCopies.map((notes, index) => {
+    const copy = element('details', undefined, 'note-copy');
+    copy.append(
+      element('summary', `Saved edit ${index + 1}`),
+      element('pre', notes || '(Empty draft)'),
+      button('Replace editor with this copy', () => updateNotes(notes), 'secondary'),
+    );
+    return copy;
+  }));
+}
+
+async function saveDraft() {
+  savingNotes = true;
+  while (draft) {
+    await persist(latest => {
+      const { base, notes } = draft;
+      draft = null;
+      editorBase = notes;
+      return mergeNoteEdit(latest, base, notes);
+    });
+  }
+  savingNotes = false;
+  syncNotes();
+}
+
+function updateNotes(notes, base = editorBase) {
+  const value = notes.slice(0, textarea.maxLength);
+  showNotes(value);
+  draft = { base: draft?.base ?? base, notes: value };
+  if (!savingNotes) void saveDraft();
 }
 
 function empty(body, title, message, action) {
@@ -164,15 +216,24 @@ function renderReview(message = '') {
       answer.append(element('strong', card.question.answer), element('p', card.question.explanation));
       const ratings = element('div', undefined, 'ratings');
       for (const [index, rating] of RATINGS.entries()) {
-        const option = button(rating, () => {
+        const option = button(rating, async () => {
+          for (const control of ratings.querySelectorAll('button')) control.disabled = true;
           const now = new Date();
-          const updated = schedule(card, rating, now);
-          state.cards[state.cards.indexOf(card)] = updated;
           const today = dayKey(now);
-          if (!state.reviewDays.includes(today)) state.reviewDays.push(today);
-          persist();
+          let updated;
+          await persist(latest => {
+            const index = latest.cards.findIndex(item => item.question.id === card.question.id);
+            const current = latest.cards[index];
+            if (!current || current.due > today) return latest;
+            updated = schedule(current, rating, now);
+            const cards = latest.cards.slice();
+            cards[index] = updated;
+            return { ...latest, cards, reviewDays: [...new Set([...latest.reviewDays, today])] };
+          });
           renderDueBadge();
-          renderReview(`Rated ${rating}. Next review: ${updated.due}.`);
+          if (location.hash === '#review') {
+            renderReview(updated ? `Rated ${rating}. Next review: ${updated.due}.` : 'This card is no longer due. The review queue is up to date.');
+          } else if (location.hash === '#progress') renderProgress();
         }, 'secondary rating');
         option.append(element('small', RATING_HELP[index]));
         ratings.append(option);
@@ -246,33 +307,36 @@ upload.addEventListener('change', async () => {
   upload.value = '';
   if (!file) return;
   const version = ++loadVersion;
+  const base = editorBase;
+  const encoding = byId('file-encoding').value;
   if (!/\.(txt|md|markdown)$/iu.test(file.name) || file.size > textarea.maxLength * 4) {
     editorStatus('Choose a .txt or Markdown file with up to 50,000 characters.');
     return;
   }
   try {
-    const notes = await file.text();
+    const notes = decodeNotes(await file.arrayBuffer(), encoding);
     if (version !== loadVersion) return;
     if (notes.length > textarea.maxLength) {
       editorStatus('This file exceeds 50,000 characters. Try a shorter excerpt.');
       return;
     }
-    updateNotes(notes);
+    updateNotes(notes, base);
     editorStatus(`Loaded ${file.name}.`);
   } catch {
-    if (version === loadVersion) editorStatus('This file could not be read. Try pasting its text instead.');
+    if (version === loadVersion) editorStatus('Couldn’t detect the text encoding. Choose the encoding below the editor and upload again, or paste the text.');
   }
 });
 
 for (const sample of document.querySelectorAll('[data-sample]')) {
   sample.addEventListener('click', async () => {
     const version = ++loadVersion;
+    const base = editorBase;
     try {
       const response = await fetch(`/examples/${sample.dataset.sample}.md`);
       if (!response.ok) throw new Error('Sample not available');
       const notes = await response.text();
       if (version !== loadVersion) return;
-      updateNotes(notes);
+      updateNotes(notes, base);
       editorStatus(`Loaded ${sample.querySelector('strong').textContent}.`);
     } catch {
       if (version === loadVersion) editorStatus('Couldn’t load the example. You can still paste your own notes.');
@@ -280,7 +344,7 @@ for (const sample of document.querySelectorAll('[data-sample]')) {
   });
 }
 
-byId('notes-form').addEventListener('submit', event => {
+byId('notes-form').addEventListener('submit', async event => {
   event.preventDefault();
   const questions = generateQuiz(textarea.value);
   if (!questions.length) {
@@ -288,20 +352,35 @@ byId('notes-form').addEventListener('submit', event => {
     textarea.focus();
     return;
   }
-  const existing = new Set(state.cards.map(card => card.question.id));
-  state.cards.push(...questions.filter(question => !existing.has(question.id)).map(question => newCard(question)));
-  persist();
+  await persist(latest => {
+    const existing = new Set(latest.cards.map(card => card.question.id));
+    return { ...latest, cards: [...latest.cards, ...questions.filter(question => !existing.has(question.id)).map(question => newCard(question))] };
+  });
   session = { questions, index: 0, score: 0, result: null };
   location.hash = 'quiz';
   renderRoute();
 });
 
-updateNotes(state.notes);
+syncNotes();
+byId('storage-warning').hidden = !memoryOnly;
+async function syncWorkspace() {
+  if (memoryOnly) return;
+  const latest = await readWorkspace(database, state);
+  if (memoryOnly || latest.revision <= state.revision) return;
+  const cardsChanged = JSON.stringify(state.cards) !== JSON.stringify(latest.cards);
+  state = latest;
+  syncNotes();
+  renderDueBadge();
+  if (location.hash === '#review' && cardsChanged) renderReview();
+  if (location.hash === '#progress') renderProgress();
+}
+channel?.addEventListener('message', syncWorkspace);
 window.addEventListener('hashchange', () => {
   renderRoute();
   window.scrollTo(0, 0);
 });
 window.addEventListener('focus', () => {
+  void syncWorkspace();
   renderDueBadge();
   if (location.hash === '#progress') renderProgress();
 });
