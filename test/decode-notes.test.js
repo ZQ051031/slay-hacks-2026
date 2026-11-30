@@ -40,3 +40,11 @@ test('retries the opposite UTF-16 byte order when the zero-byte guess produces c
   assert.equal(decodeNotes(le), '一一一\u0600');
   assert.equal(decodeNotes(be), 'Ø一一一');
 });
+
+test('treats form feed and vertical tab in UTF-8 uploads as line breaks', () => {
+  const exported = '# Computer science\fBinary uses two digits.\vDecimal uses ten digits.';
+  const expected = '# Computer science\nBinary uses two digits.\nDecimal uses ten digits.';
+  const notes = decodeNotes(new TextEncoder().encode(exported));
+  assert.equal(notes, expected);
+  assert.deepEqual(quiz(notes), quiz(expected));
+});
