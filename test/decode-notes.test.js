@@ -31,3 +31,12 @@ test('an explicit byte order decodes non-ASCII UTF-16 with no BOM or zero-byte c
   assert.equal(decodeNotes(le, 'utf-16le'), '物理化学');
   assert.equal(decodeNotes(be, 'utf-16be'), '物理化学');
 });
+
+test('retries the opposite UTF-16 byte order when the zero-byte guess produces controls or an invalid surrogate', () => {
+  const le = Uint8Array.of(0, 0x4e, 0, 0x4e, 0, 0x4e, 0, 6);
+  const be = Uint8Array.of(0, 0xd8, 0x4e, 0, 0x4e, 0, 0x4e, 0);
+  assert.throws(() => decodeNotes(le, 'utf-16be'), /Not a plain-text notes file/);
+  assert.throws(() => decodeNotes(be, 'utf-16le'), TypeError);
+  assert.equal(decodeNotes(le), '一一一\u0600');
+  assert.equal(decodeNotes(be), 'Ø一一一');
+});
