@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Turn your study notes into revision quizzes and a daily review plan.">
   <meta name="theme-color" content="#f7f6f2">
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <title>QuizForge — Your personal study studio</title>
   <script type="module" src="/app.js"></script>
@@ -43,7 +44,14 @@
           <p class="muted">Paste plain text or Markdown. Headings become topics in your progress view.</p>
           <textarea id="note-text" maxlength="50000" placeholder="# Topic&#10;Paste a few sentences or bullet points here…"></textarea>
           <div class="form-bottom"><small id="char-count">0 characters</small><button class="button primary" type="submit">Generate quiz <span aria-hidden="true">→</span></button></div>
+          <label class="file-encoding">File encoding
+            <select id="file-encoding"><option value="auto">Auto-detect</option><option value="utf-8">UTF-8</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option></select>
+          </label>
           <p class="status" id="editor-status" role="status" hidden></p>
+          <div id="note-conflicts" hidden>
+            <p class="status" role="status">Notes changed in another tab. Both versions were kept; compare the copies below before replacing the editor text.</p>
+            <div id="note-copies"></div>
+          </div>
         </form>
         <aside class="panel samples-panel">
           <p class="eyebrow"><span class="step">02</span> QUICK START</p>
