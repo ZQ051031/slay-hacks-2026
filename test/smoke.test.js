@@ -252,6 +252,20 @@ test('Chrome uploads a UTF-16BE file and completes quiz, review and progress wit
   await eventually(async function progressVisible() { return visible('#progress .topic-row'); });
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#progress .metric strong")].map(node => node.textContent)'), ['1 day', '5', '6']);
   assert.match(await evaluate('document.querySelector("#progress .topic-row").textContent'), /Photosynthesis/);
+  await click('nav a[href="#notes"]');
+  await eventually(async function notesVisible() { return visible('#note-text'); });
+  const savedNotes = await evaluate('document.querySelector("#note-text").value');
+  const invalid = new URL('./fixtures/ansi-escape.utf16le.txt', import.meta.url);
+  await command('DOM.setFileInputFiles', { nodeId, files: [fileURLToPath(invalid)] });
+  await eventually(async function rejectedUpload() {
+    return evaluate('document.querySelector("#editor-status").textContent.includes("Choose the encoding")');
+  });
+  assert.equal(await visible('#file-encoding'), true);
+  assert.equal(await evaluate('document.querySelector("#note-text").value'), savedNotes);
+  await command('Page.reload');
+  await eventually(async function originalNotesRestored() {
+    return evaluate(`document.querySelector('#note-text')?.value === ${JSON.stringify(savedNotes)}`);
+  });
   assertHealthy();
 });
 

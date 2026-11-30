@@ -32,12 +32,12 @@ test('an explicit byte order decodes non-ASCII UTF-16 with no BOM or zero-byte c
   assert.equal(decodeNotes(be, 'utf-16be'), '物理化学');
 });
 
-test('retries the opposite UTF-16 byte order when the zero-byte guess produces controls or an invalid surrogate', () => {
-  const le = Uint8Array.of(0, 0x4e, 0, 0x4e, 0, 0x4e, 0, 6);
+test('chooses clearly plausible UTF-16 even when the zero-byte pattern favors the wrong order', () => {
+  const le = Uint8Array.of(0, 0xac, 0, 0xac, 0, 0xac, 0, 6);
   const be = Uint8Array.of(0, 0xd8, 0x4e, 0, 0x4e, 0, 0x4e, 0);
   assert.throws(() => decodeNotes(le, 'utf-16be'), /Not a plain-text notes file/);
   assert.throws(() => decodeNotes(be, 'utf-16le'), TypeError);
-  assert.equal(decodeNotes(le), '一一一\u0600');
+  assert.equal(decodeNotes(le), '가가가\u0600');
   assert.equal(decodeNotes(be), 'Ø一一一');
 });
 
@@ -47,4 +47,11 @@ test('treats form feed and vertical tab in UTF-8 uploads as line breaks', () => 
   const notes = decodeNotes(new TextEncoder().encode(exported));
   assert.equal(notes, expected);
   assert.deepEqual(quiz(notes), quiz(expected));
+});
+
+test('rejects ANSI escapes in the plausible UTF-16 decoding instead of accepting swapped text', async () => {
+  const bytes = await readFile(new URL('./fixtures/ansi-escape.utf16le.txt', import.meta.url));
+  assert.doesNotThrow(() => decodeNotes(bytes, 'utf-16be'));
+  assert.throws(() => decodeNotes(bytes, 'utf-16le'), /Not a plain-text notes file/);
+  assert.throws(() => decodeNotes(bytes), /Not a plain-text notes file/);
 });
